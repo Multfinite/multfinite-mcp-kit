@@ -1,0 +1,42 @@
+apiVersion: hyai/v1
+kind: HyaiManifest
+metadata:
+  name: multfinite-mcp-kit
+  version: "0.1.0"
+  status: draft
+  updated: "2026-12-16"
+  language: ru
+  owner: maintainer
+
+entrypoint: "AGENTS.md"
+entrypoints:
+  - "AGENTS.md"
+
+active:
+  - domain: software
+    profile: code
+  - domain: docs
+    profile: tech-writer
+
+domains:
+  software: "HYAI/core/domains/software/manifest.yaml"
+  docs: "HYAI/core/domains/docs/manifest.yaml"
+
+kit:
+  root: "HYAI"
+
+paths:
+  meta: "meta"
+  tools: "tools"
+  project: "meta/project.md"
+  architecture: "meta/architecture.md"
+  terminology: "meta/terminology.md"
+  questions: "meta/questions.md"
+  decisions: "meta/decisions"
+  reports: "meta/reports"
+  schema: "meta/schema"
+  lint: "meta/lint"
+  registry: "meta/registry"
+  reference: "meta/reference"
+
+checks: []

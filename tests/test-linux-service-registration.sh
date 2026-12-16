@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Exercise Linux per-user service generation without a real systemd manager or Docker.
+set -euo pipefail
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+command -v node >/dev/null 2>&1 || { echo 'Node.js is required for this test.' >&2; exit 1; }
+TMP="$(mktemp -d)"
+trap 'rm -rf -- "$TMP"' EXIT
+mkdir -p "$TMP/bin" "$TMP/home"
+cat > "$TMP/bin/systemctl" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MCPKIT_TEST_SYSTEMCTL_LOG"
+exit 0
+SH
+chmod +x "$TMP/bin/systemctl"
+export HOME="$TMP/home"
+export PATH="$TMP/bin:$PATH"
+export MCPKIT_TEST_SYSTEMCTL_LOG="$TMP/systemctl.log"
+GLOBAL="$TMP/independent GLOBAL %\$ 'quoted'"
+LOCAL="$TMP/independent LOCAL %\$ 'quoted'"
+mkdir -p "$GLOBAL/.mcpkit" "$LOCAL/config/private"
+node -e 'const fs=require("node:fs"),path=require("node:path");const base=path.resolve(process.argv[1]),id="0123456789abcdef";fs.writeFileSync(path.join(base,".mcpkit","state.json"),JSON.stringify({version:1,type:"global",base,id,project:`mcpkit-global-${id}`,port:13002}));' "$GLOBAL"
+node -e 'const fs=require("node:fs"),path=require("node:path");const base=path.resolve(process.argv[1]),hostId="test-host",privateDir=path.join(base,"config","private");fs.writeFileSync(path.join(privateDir,"linux-kit.json"),JSON.stringify({version:1,base,hostId}));fs.writeFileSync(path.join(base,"config","local-settings.json"),JSON.stringify({version:1,hostId,port:13001}));fs.writeFileSync(path.join(privateDir,"secrets.json"),JSON.stringify({gatewayApiKey:"a".repeat(64)}));' "$LOCAL"
+
+bash "$ROOT/linux/run-global-servers.sh" register-service "$GLOBAL"
+bash "$ROOT/linux/run-local-servers.sh" register-service "$LOCAL"
+source "$ROOT/linux/service-registration.sh"
+mcpkit_service_location global "$GLOBAL"
+GLOBAL_UNIT="$MCPKIT_SYSTEMD_UNIT_FILE"
+mcpkit_service_location local "$LOCAL"
+LOCAL_UNIT="$MCPKIT_SYSTEMD_UNIT_FILE"
+MCP_TARGET="$HOME/.config/systemd/user/mcpkit-mcp-servers.target"
+DOCKER_READY="$HOME/.config/systemd/user/mcpkit-docker-ready.service"
+test -f "$MCP_TARGET"
+test -f "$DOCKER_READY"
+grep -Fxq -- 'WantedBy=default.target' "$DOCKER_READY"
+grep -Fxq -- 'TimeoutStartSec=20min' "$DOCKER_READY"
+for unit in "$GLOBAL_UNIT" "$LOCAL_UNIT"; do
+    test -f "$unit"
+    test "$(stat -c '%a' "$unit")" = 600
+    ! grep -Fq -- 'After=default.target' "$unit"
+done
+quote() { mcpkit_systemd_quote "$1"; }
+BASH_ARG="$(quote "$(command -v bash)")"
+GLOBAL_RUNNER="$(quote "$ROOT/linux/run-global-servers.sh")"
+LOCAL_RUNNER="$(quote "$ROOT/linux/run-local-servers.sh")"
+START="$(quote start)"
+STOP="$(quote stop)"
+GLOBAL_DIR="$(quote "$GLOBAL")"
+LOCAL_DIR="$(quote "$LOCAL")"
+grep -Fxq -- "ExecStart=$BASH_ARG $GLOBAL_RUNNER $START $GLOBAL_DIR" "$GLOBAL_UNIT"
+grep -Fxq -- 'Wants=mcpkit-docker-ready.service' "$GLOBAL_UNIT"
+grep -Fxq -- 'After=mcpkit-docker-ready.service' "$GLOBAL_UNIT"
+grep -Fxq -- 'WantedBy=mcpkit-mcp-servers.target' "$GLOBAL_UNIT"
+grep -Fxq -- "WorkingDirectory=$(mcpkit_systemd_path_value "$GLOBAL")" "$GLOBAL_UNIT"
+grep -Fxq -- "ExecStop=$BASH_ARG $GLOBAL_RUNNER $STOP $GLOBAL_DIR" "$GLOBAL_UNIT"
+grep -Fxq -- "ExecStart=$BASH_ARG $LOCAL_RUNNER $START $LOCAL_DIR" "$LOCAL_UNIT"
+grep -Fxq -- "ExecStop=$BASH_ARG $LOCAL_RUNNER $STOP $LOCAL_DIR" "$LOCAL_UNIT"
+grep -Fq -- '--user enable --now' "$MCPKIT_TEST_SYSTEMCTL_LOG"
+if command -v systemd-analyze >/dev/null 2>&1; then
+    systemd-analyze verify "$MCP_TARGET" "$DOCKER_READY" "$GLOBAL_UNIT" "$LOCAL_UNIT"
+fi
+
+# Removing a registration must not require the original installation directory.
+rm -rf -- "$GLOBAL" "$LOCAL"
+bash "$ROOT/linux/run-global-servers.sh" unregister-service "$GLOBAL"
+bash "$ROOT/linux/run-local-servers.sh" unregister-service "$LOCAL"
+test ! -e "$GLOBAL_UNIT"
+test ! -e "$LOCAL_UNIT"
+test ! -e "$DOCKER_READY"
+grep -Fq -- '--user disable' "$MCPKIT_TEST_SYSTEMCTL_LOG"
+
+echo 'Linux service registration tests passed with mocked systemd.'

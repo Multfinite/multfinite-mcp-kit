@@ -1,0 +1,54 @@
+# Example Multfinite MCP Kit configuration (interface I1, SW-E1.1).
+# This file demonstrates every section/field of kit.schema.json and must
+# stay valid against it (`ajv validate -s kit.schema.json -d kit.config.example.yaml`).
+# Values here are placeholders only: relative paths, hostnames, and references
+# to secrets (env-var name / relative file path) -- never absolute paths,
+# IP addresses, or secret values. Copy to kit.config.yaml and adjust names.
+
+schema_version: 1
+
+# Resolved endpoints: dist/upstreams.conf, format in reference/upstreams-format.md (SW-E1.3).
+# Relative to the kit root. Mapped by resolve-env (SW-E1.2) to dist/paths.env:
+# root -> KIT_ROOT, nginx_prefix -> NGINX_PREFIX, logs_dir -> LOGS_DIR, dist_dir -> DIST_DIR.
+paths:
+  root: .
+  nginx_prefix: nginx
+  logs_dir: logs
+  dist_dir: dist
+
+# Route shape: /{machine}/{service}/mcp. `host` is an optional hostname
+# fallback; discovery (I3) resolves hosts via env -> mDNS -> specific -> fallback.
+machines:
+  - name: host
+    host: host
+    platform: windows
+    services:
+      - name: example-service
+        enabled: true
+  - name: workstation
+    host: workstation
+    platform: windows
+    services:
+      - name: example-service
+        port: 8000
+  - name: wsl-debian
+    host: wsl-debian
+    platform: wsl
+    services:
+      - name: example-service
+        port: 8001
+        enabled: true
+
+# API-key auth (I6). Only references are configured here: the env-var name
+# holding the key and the relative path of the secret file under secrets/
+# (real secrets are never committed; only *.example files live there).
+auth:
+  mode: api_key
+  header_name: Authorization
+  key_env: KIT_API_KEY
+  secret_file: secrets/api-key.example
+
+logging:
+  level: info
+  format: json
+  output: file

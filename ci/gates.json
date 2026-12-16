@@ -1,0 +1,37 @@
+{
+  "comment": "SW-E7.1a CI gates (SEMANTIC-MAP I8 part 1). Scope covers kit-owned files; expand scan_roots/shellcheck/pwsh_lint as lines land their scripts in the repo root layout. Legacy windows/ linux/ common/ trees join the scope through the migration handover (I9), not before.",
+  "ajv": {
+    "schema": "kit.schema.json",
+    "data": ["kit.config.yaml", "kit.config.example.yaml"]
+  },
+  "no_abs_paths": {
+    "scan_roots": ["kit.config.yaml", "kit.config.example.yaml", "kit.schema.json", "ci", "templates"],
+    "allowlist": ["templates/*.tmpl"],
+    "comment": "templates/*.tmpl are the single HTML source (I4); placeholder absolute-looking values inside templates are owned by the pages line (SW-E2.1) and allowlisted here."
+  },
+  "shellcheck": {
+    "paths": ["ci"],
+    "comment": "Runs when shellcheck is on PATH (CI runners); locally absent tool = SKIP, never a silent pass in CI."
+  },
+  "pwsh_lint": {
+    "paths": ["ci"],
+    "comment": "PSScriptAnalyzer over ci/*.ps1; runs when the module is installed (CI windows job installs it); locally absent module = SKIP."
+  },
+  "gen_pages_repro": {
+    "test": "ci/test-gen-pages-repro.mjs",
+    "generator": "gen-pages.mjs",
+    "comment": "SW-E7.1b (I8 part 2, acceptance v4, S2 skeleton gates only): fixture kit, real gen-pages.mjs run twice across a >1s gap; gate green iff second run leaves every generated page byte-identical (empty diff, SW-E2.2 repro). MIGRATION-without-pending is NOT gated here; it moves to SW-E7.FIN after T-MIG-W5-REG."
+  },
+  "mkdocs": {
+    "config": "mkdocs.yml",
+    "args": ["build", "--strict"],
+    "comment": "SW-E7.1b (I8 part 2, acceptance v4): mkdocs build --strict on the wave-2 skeleton (mkdocs.yml from T-DOCS-W2-SKEL; validation downgrades for legacy anchors/outside-docs links live in mkdocs.yml until T-DOCS-W4-FINAL). Tool via mkdocs on PATH, else python -m mkdocs; absent locally = explicit SKIP, GitHub Actions installs it so SKIP there means a configuration error."
+  },
+  "doctor": {
+    "script": "doctor.mjs",
+    "flag": "--check-only",
+    "deployed_marker": "dist/paths.env",
+    "force_env": "KIT_DOCTOR_CHECK_ONLY",
+    "comment": "SW-E7.1c (I8 part 3): live gate runs `node doctor.mjs --check-only` (SW-E5.1) when the kit is deployed (dist/paths.env from resolve-env SW-E1.2 present) or forced via `--doctor` / KIT_DOCTOR_CHECK_ONLY=1; otherwise explicit SKIP. FAIL on exit != 0. SW-E7.2 host emulation forces it on. The fixture gate ci/test-doctor-gate.mjs always proves the green/red exit directions."
+  }
+}

@@ -1,0 +1,197 @@
+# Independent GLOBAL services; only the authenticated gateway is published,
+# and only on host loopback.
+x-kit-labels: &kit-labels
+  com.multfinite.mcpkit.instance: ${MCPKIT_INSTANCE}
+services:
+  gateway:
+    image: ${MCPKIT_IMAGE}
+    build:
+      context: ${MCPKIT_BUILD_DIR}
+      labels: *kit-labels
+    pull_policy: never
+    environment:
+      MCPKIT_GATEWAY_KEY: ${MCPKIT_GATEWAY_KEY}
+      MCPKIT_CONTROL_KEY: ${MCPKIT_CONTROL_KEY}
+      MCPKIT_INSTANCE_ID: ${MCPKIT_INSTANCE}
+      # Каждая переменная называет сервер, которому она нужна: MCPKIT_<SERVER>_<WHAT>.
+      # Общих имён нет: иначе Graphiti и Cognee нельзя настроить по-разному.
+      MCPKIT_NEO4J_PASSWORD: ${MCPKIT_NEO4J_PASSWORD:-}
+      MCPKIT_CONTEXT7_API_KEY: ${MCPKIT_CONTEXT7_API_KEY:-}
+      MCPKIT_GRAPHITI_API_KEY: ${MCPKIT_GRAPHITI_API_KEY:-}
+      MCPKIT_COGNEE_LLM_API_KEY: ${MCPKIT_COGNEE_LLM_API_KEY:-}
+    ports:
+      - "127.0.0.1:${MCPKIT_PORT}:13001"
+    volumes:
+      - gateway_data:/data
+    # The gateway reaches sidecars on the default network only.
+    networks:
+      default: {}
+      client:
+        aliases:
+          - "${MCPKIT_PROJECT}-gateway"
+    labels: *kit-labels
+    restart: unless-stopped
+  neo4j:
+    image: neo4j:community
+    environment:
+      NEO4J_AUTH: neo4j/${MCPKIT_NEO4J_PASSWORD:-}
+      NEO4J_PLUGINS: '["apoc"]'
+    volumes:
+      - neo4j_data:/data
+    labels: *kit-labels
+    restart: unless-stopped
+  qdrant:
+    image: qdrant/qdrant
+    volumes:
+      - qdrant_data:/qdrant/storage
+    labels: *kit-labels
+    restart: unless-stopped
+  # OpenAI-совместимая точка для Graphiti и Cognee: добавляет обязательный для
+  # OpenCode Go заголовок x-opencode-session и разводит chat и embeddings.
+  # Собирается из официального nginx (20 МБ), без собственного образа.
+  llm-proxy:
+    image: nginx:alpine
+    environment:
+      NGINX_ENVSUBST_FILTER: "^MCPKIT_"
+      MCPKIT_LLM_PROXY_API_KEY: ${MCPKIT_LLM_PROXY_API_KEY:-}
+      MCPKIT_LLM_PROXY_SESSION: ${MCPKIT_LLM_PROXY_SESSION:-MCP-KIT-WORK}
+      # Куда прокси отправляет /v1/embeddings: fastembed по умолчанию, ollama при профиле.
+      MCPKIT_EMBEDDINGS_UPSTREAM: ${MCPKIT_EMBEDDINGS_UPSTREAM:-http://embeddings:8000}
+    volumes:
+      # Путь передаёт кит: относительный резолвился бы от --project-directory
+      # (каталог установки), а не от каталога репозитория.
+      - ${MCPKIT_LLM_PROXY_CONF:-/mcp-kit/common/llm-proxy/nginx.conf.template}:/etc/nginx/templates/default.conf.template:ro
+    labels: *kit-labels
+    restart: unless-stopped
+  # Локальные эмбеддинги: у OpenCode их нет вообще (404 на /embeddings), а
+  # Graphiti и Cognee без них не строят граф. fastembed отдаёт OpenAI-совместимый
+  # /v1/embeddings без отдельного рантайма вроде Ollama; модель кэшируется в томе.
+  embeddings:
+    image: ${MCPKIT_EMBEDDINGS_IMAGE:-mcpkit-embeddings:1}
+    build:
+      context: ${MCPKIT_EMBEDDINGS_BUILD_DIR:-/mcp-kit/common/embeddings}
+      labels: *kit-labels
+    pull_policy: never
+    environment:
+      # Отдельное имя, чтобы значение Ollama (MCPKIT_EMBEDDINGS_MODEL) не подменяло модель fastembed.
+      EMBEDDINGS_MODEL: ${MCPKIT_FASTEMBED_MODEL:-BAAI/bge-small-en-v1.5}
+    volumes:
+      - embeddings_data:/data/hf
+    labels: *kit-labels
+    restart: unless-stopped
+  # Необязательный Ollama: только если нужна именно её модель (например
+  # nomic-embed-text, 768). По умолчанию не запускается —
+  #   docker compose --profile ollama up -d ollama
+  # и MCPKIT_EMBEDDINGS_UPSTREAM=http://ollama:11434 в приватном .env.
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama_data:/root/.ollama
+    labels: *kit-labels
+    restart: unless-stopped
+  graphiti:
+    image: zepai/knowledge-graph-mcp:standalone
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -z "$$OPENAI_API_KEY" ]; then
+          echo 'Graphiti needs MCPKIT_GRAPHITI_API_KEY in the private kit env.' >&2
+          exec sleep infinity
+        fi
+        exec uv run --no-sync main.py --transport http --host 0.0.0.0 --database-provider neo4j
+    environment:
+      NEO4J_URI: bolt://neo4j:7687
+      NEO4J_USER: neo4j
+      NEO4J_PASSWORD: ${MCPKIT_NEO4J_PASSWORD:-}
+      NEO4J_DATABASE: ${MCPKIT_GRAPHITI_NEO4J_DATABASE:-neo4j}
+      OPENAI_API_KEY: ${MCPKIT_GRAPHITI_API_KEY:-}
+      # graphiti читает именно OPENAI_API_URL; OPENAI_BASE_URL он игнорирует.
+      OPENAI_API_URL: ${MCPKIT_GRAPHITI_API_ENDPOINT:-https://api.openai.com/v1}
+      MODEL_NAME: ${MCPKIT_GRAPHITI_API_MODEL:-gpt-4o-mini}
+      EMBEDDER_MODEL: ${MCPKIT_GRAPHITI_EMBEDDER_MODEL:-BAAI/bge-small-en-v1.5}
+      EMBEDDER_DIMENSIONS: ${MCPKIT_GRAPHITI_EMBEDDER_DIMENSIONS:-384}
+      GRAPHITI_GROUP_ID: ${MCPKIT_GRAPHITI_GROUP_ID:-multfinite-mcp-kit-global}
+    volumes:
+      # Размерность эмбеддера задаётся конфигом graphiti, поэтому файл идёт из кита.
+      - ${MCPKIT_GRAPHITI_CONFIG:-/mcp-kit/common/graphiti/config.yaml}:/app/mcp/config/config.yaml:ro
+    labels: *kit-labels
+    restart: unless-stopped
+  cognee:
+    image: cognee/cognee-mcp:main
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -z "$$LLM_API_KEY" ]; then
+          echo 'Cognee needs MCPKIT_COGNEE_LLM_API_KEY in the private kit env.' >&2
+          exec sleep infinity
+        fi
+        exec /app/entrypoint.sh
+    environment:
+      TRANSPORT_MODE: http
+      MCP_ALLOWED_HOSTS: "cognee:*"
+      LLM_PROVIDER: ${MCPKIT_COGNEE_LLM_API_PROVIDER:-openai}
+      LLM_API_KEY: ${MCPKIT_COGNEE_LLM_API_KEY:-}
+      LLM_MODEL: ${MCPKIT_COGNEE_LLM_API_MODEL:-gpt-4o-mini}
+      LLM_ENDPOINT: ${MCPKIT_COGNEE_LLM_API_ENDPOINT:-https://api.openai.com/v1}
+      # Предпроверка соединения ходит по своему пути и не всегда проходит через
+      # OpenAI-совместимый прокси; отключается, как советует сам cognee.
+      COGNEE_SKIP_CONNECTION_TEST: ${MCPKIT_COGNEE_SKIP_CONNECTION_TEST:-false}
+      EMBEDDING_PROVIDER: ${MCPKIT_COGNEE_EMBEDDING_API_PROVIDER:-fastembed}
+      EMBEDDING_API_KEY: ${MCPKIT_COGNEE_EMBEDDING_API_KEY:-}
+      EMBEDDING_ENDPOINT: ${MCPKIT_COGNEE_EMBEDDING_API_ENDPOINT:-https://api.openai.com/v1}
+      EMBEDDING_MODEL: ${MCPKIT_COGNEE_EMBEDDING_API_MODEL:-BAAI/bge-small-en-v1.5}
+      EMBEDDING_DIMENSIONS: ${MCPKIT_COGNEE_EMBEDDING_DIMENSIONS:-384}
+      SYSTEM_ROOT_DIRECTORY: /cognee-storage/system
+      DATA_ROOT_DIRECTORY: /cognee-storage/data
+    volumes:
+      - cognee_system:/cognee-storage/system
+      - cognee_data:/cognee-storage/data
+    labels: *kit-labels
+    restart: unless-stopped
+  memory:
+    image: ${MCPKIT_NODE_IMAGE}
+    build:
+      context: ${MCPKIT_NODE_BUILD_DIR}
+      labels: *kit-labels
+    pull_policy: never
+    environment:
+      MEMORY_BANK_ROOT: /mcpkit/memory
+    command: ["mcp-proxy", "--host", "0.0.0.0", "--port", "8000", "--server", "stream", "--", "mcp-server-memory-bank"]
+    volumes:
+      - memory_data:/mcpkit/memory
+    labels: *kit-labels
+    restart: unless-stopped
+  gdrive:
+    image: ${MCPKIT_NODE_IMAGE}
+    pull_policy: never
+    depends_on: [memory]
+    environment:
+      GDRIVE_CREDENTIALS_PATH: /mcpkit/gdrive/credentials.json
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while [ ! -s /mcpkit/gdrive/credentials.json ]; do
+          echo 'Waiting for Google Drive OAuth credentials.' >&2
+          sleep 30
+        done
+        exec mcp-proxy --host 0.0.0.0 --port 8000 --server stream -- mcp-server-gdrive
+    volumes:
+      - gdrive_data:/mcpkit/gdrive
+    labels: *kit-labels
+    restart: unless-stopped
+volumes:
+  gateway_data: { labels: *kit-labels }
+  neo4j_data: { labels: *kit-labels }
+  qdrant_data: { labels: *kit-labels }
+  embeddings_data: { labels: *kit-labels }
+  ollama_data: { labels: *kit-labels }
+  cognee_system: { labels: *kit-labels }
+  cognee_data: { labels: *kit-labels }
+  memory_data: { labels: *kit-labels }
+  gdrive_data: { labels: *kit-labels }
+networks:
+  default: { labels: *kit-labels }
+  client:
+    internal: true
+    labels: *kit-labels

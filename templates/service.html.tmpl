@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{machine_name}} / {{service_name}} — {{title}}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem auto; max-width: 60rem; padding: 0 1rem; }
+    .status-ok { color: #146c2e; }
+    .status-error { color: #b00020; }
+  </style>
+</head>
+<body>
+  <h1>{{machine_name}} / {{service_name}}</h1>
+  <p>Generated: <time datetime="{{generated_at}}">{{generated_at}}</time></p>
+  <dl>
+    <dt>Route</dt>
+    <dd><code>{{route_path}}</code></dd>
+    <dt>Status</dt>
+    <dd><span class="status-{{status_class}}">{{status}}</span></dd>
+    <dt>Detail</dt>
+    <dd>{{detail}}</dd>
+  </dl>
+  <p><a href="index.html">All machines</a></p>
+</body>
+</html>

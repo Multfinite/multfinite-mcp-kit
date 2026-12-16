@@ -1,0 +1,59 @@
+name: kit-ci
+# SW-E7.1a (I8 part 1): shellcheck + pwsh-lint + no-abs-paths + ajv.
+# SW-E7.1b (I8 part 2, S2 skeleton only): gen-pages repro + mkdocs
+# build --strict on the skeleton inside ci/run-local.mjs; the
+# MIGRATION-without-pending gate moves to SW-E7.FIN after T-MIG-W5-REG.
+# SW-E7.1c (I8 part 3): doctor --check-only gate inside ci/run-local.mjs —
+# live check runs when deployed/forced, fixture gate test always proves
+# green/red exits (see ci/README.md "Гейт doctor --check-only").
+# Same gates as the local runner (ci/run-local.mjs); CI installs the tools
+# that are optional locally, so a SKIP here is a configuration error.
+on:
+  push:
+  pull_request:
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install gate tools (ajv-cli, shellcheck, python deps)
+        run: |
+          npm install --global ajv-cli@3
+          python -m pip install pyyaml jsonschema mkdocs
+          sudo apt-get update && sudo apt-get install -y shellcheck
+      - name: ajv (config vs schema)
+        run: |
+          ajv validate -s kit.schema.json -d kit.config.yaml
+          ajv validate -s kit.schema.json -d kit.config.example.yaml
+      - name: Local pipeline (shellcheck, no-abs-paths, negative test)
+        run: node ci/run-local.mjs
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install gate tools (ajv-cli, PSScriptAnalyzer, python deps)
+        run: |
+          npm install --global ajv-cli@3
+          python -m pip install pyyaml jsonschema mkdocs
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force -SkipPublisherCheck
+        shell: pwsh
+      - name: ajv (config vs schema)
+        run: |
+          ajv validate -s kit.schema.json -d kit.config.yaml
+          ajv validate -s kit.schema.json -d kit.config.example.yaml
+      - name: Local pipeline (pwsh-lint, no-abs-paths, negative test)
+        run: pwsh -NoProfile -File ci/run-local.ps1

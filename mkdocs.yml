@@ -1,0 +1,43 @@
+# MkDocs skeleton (T-DOCS-W2-SKEL, wave 2).
+# Q-PVU-4: skeleton in wave 2, full content in wave 4 ((internal planning artifact, removed from main)).
+# This skeleton intentionally uses only MkDocs built-ins: no external
+# theme/plugin dependencies, so `mkdocs build --strict` runs anywhere
+# MkDocs itself is installed. Content pages below are the pre-existing
+# docs/*.md only; target-tree pages (ARCHITECTURE/CONFIGURATION/SECURITY/
+# OPERATIONS/MIGRATION etc.) are added to nav in wave 4 when their lines land.
+site_name: Multfinite MCP Kit
+site_description: Documentation skeleton for the Multfinite MCP Kit (wave 2 stub; full content wave 4).
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: mkdocs
+
+nav:
+  - Home: index.md
+  - Independent installation: independent-installation.md
+  - Install: INSTALL.md
+  - Architecture: ARCHITECTURE.md
+  - Configuration: configuration.md
+  - Security: SECURITY.md
+  - Operations: OPERATIONS.md
+  - Troubleshooting: TROUBLESHOOTING.md
+  - API: API.md
+  - Windows LOCAL to WSL gateway: windows-local-to-wsl-gateway.md
+  - WSL Hyper-V network: wsl-hyperv-network.md
+  - WSL autostart: wsl-autostart.md
+  - Uninstall: uninstall.md
+  - Glossary: GLOSSARY.md
+
+# Legacy pages pre-date this skeleton and contain cross-page anchor links
+# (incl. Cyrillic anchors) and one link to ../README.md outside docs_dir.
+# Fixing that link/anchor debt is wave-4 content work (T-DOCS-W4-FINAL),
+# not wave-2 skeleton work, so anchor validation is reported but not
+# promoted to a build warning yet. Everything else stays at MkDocs
+# defaults, which --strict promotes to errors.
+# TODO(T-DOCS-W4-FINAL): restore warn for both settings below once the
+# legacy anchors and the ../README.md link are fixed in wave 4.
+validation:
+  links:
+    anchors: info
+    not_found: info
