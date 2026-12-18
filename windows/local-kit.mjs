@@ -82,6 +82,21 @@ export function buildServerSpecs(settings, secrets, base = BASE, nodePath = proc
     ? 'Install plocate/locate and which, and initialize the search database.'
     : process.platform === 'win32' && !fs.existsSync(settings.everythingSdkPath) ? 'Everything SDK DLL is missing; rerun installation or set everythingSdkPath.' : '';
   const obsidianMissing = secrets.obsidianApiKey.trim() ? '' : 'Set obsidianApiKey in config/private/secrets.json and restart.';
+  const emailAccountsFile = process.env.EMAIL_ACCOUNTS_FILE || path.join(os.homedir(), '.email', 'accounts.toml');
+  let emailMissing = '';
+  try {
+    const emailText = fs.readFileSync(emailAccountsFile, 'utf8');
+    const blocks = emailText.split(/^\s*\[accounts\.[^\]]+\]\s*$/m).slice(1);
+    const hasEnabled = blocks.some((block) => {
+      const body = block.split(/^\s*\[/m)[0];
+      const hasEmail = /^\s*email\s*=\s*['"][^'"]+['"]/m.test(body);
+      const disabled = /^\s*enabled\s*=\s*false\b/m.test(body);
+      return hasEmail && !disabled;
+    });
+    if (!hasEnabled) emailMissing = `No enabled email accounts in ${emailAccountsFile}; add accounts and set enabled = true, then restart.`;
+  } catch {
+    emailMissing = `Email accounts file not found: ${emailAccountsFile}. Create it and restart.`;
+  }
   // DBHub's SQLite parser does not URL-decode percent escapes. A relative DSN
   // plus cwd preserves spaces, Unicode, # and UNC profile paths without ever
   // placing an encoded path in the SQLite filename.
@@ -118,6 +133,7 @@ export function buildServerSpecs(settings, secrets, base = BASE, nodePath = proc
     nodeSpec('simple-files-vectorstore', npm('vectorstore', '@lishenxydlgzs', 'simple-files-vectorstore', 'build', 'index.js'), [], { WATCH_CONFIG_FILE: watchConfig, WATCH_DIRECTORIES: '' }, writingMissing),
     pythonSpec('markitdown', 'markitdown', 'markitdown-mcp'),
     pythonSpec('obsidian', 'obsidian', 'mcp-obsidian', [], { OBSIDIAN_API_KEY: secrets.obsidianApiKey, OBSIDIAN_PROTOCOL: 'https', OBSIDIAN_HOST: settings.obsidianHost, OBSIDIAN_PORT: String(settings.obsidianPort) }, obsidianMissing),
+    nodeSpec('email', npm('core', '@n24q02m', 'email', 'bin', 'cli.mjs'), [], { EMAIL_ACCOUNTS_FILE: emailAccountsFile }, emailMissing),
   ];
   specs.find((spec) => spec.id === 'dbhub').cwd = path.join(base, 'data');
   for (const spec of specs) spec.env = { ...commonEnv, ...spec.env };

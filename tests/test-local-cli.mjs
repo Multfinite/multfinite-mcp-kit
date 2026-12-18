@@ -47,6 +47,7 @@ function installFakes(base) {
     'npm/core/node_modules/@playwright/mcp/cli.js',
     'npm/core/node_modules/@bytebase/dbhub/dist/index.js',
     'npm/vectorstore/node_modules/@lishenxydlgzs/simple-files-vectorstore/build/index.js',
+    'npm/core/node_modules/@n24q02m/email/bin/cli.mjs',
   ];
   for (const [name, exe] of [['everything-search', 'mcp-server-everything-search'], ['git', 'mcp-server-git'], ['serena', 'serena'], ['markitdown', 'markitdown-mcp'], ['obsidian', 'mcp-obsidian']]) entries.push(`python/${name}/bin/${exe}`);
   for (const name of entries) {
@@ -90,7 +91,7 @@ test('ignores old config files, manages the gateway, and never kills a port occu
     assert.equal(fs.readFileSync(path.join(config, 'mcp-local.json'), 'utf8'), oldJson);
     installFakes(base);
     const started = invoke(env, 'gateway-start'); assertSuccess(started);
-    assert.match(started.stdout, /Ready: 11; waiting for configuration: 2; starting: 0; errors: 0/);
+    assert.match(started.stdout, /Ready: 11; waiting for configuration: 3; starting: 0; errors: 0/);
     assert.equal((await fetch(`http://127.0.0.1:${settings.port}/servers/git/mcp`)).status, 401);
     const state = readJson(stateFile);
     assertSuccess(invoke(env, 'gateway-start'));

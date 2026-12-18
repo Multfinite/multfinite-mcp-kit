@@ -135,7 +135,7 @@ test('TLS listener authenticates control requests', async (t) => {
   } finally { await gateway.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('all thirteen README servers use the real packages and isolated credentials', () => {
+test('all fourteen LOCAL servers use the real packages and isolated credentials', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mcp local paths '));
   try {
     const projects = path.join(root, 'project with spaces');
@@ -144,8 +144,8 @@ test('all thirteen README servers use the real packages and isolated credentials
     const s = { projectsDir: projects, writingDir: writing, everythingSdkPath: path.join(root, 'Everything64.dll'), obsidianHost: '127.0.0.1', obsidianPort: 27124 };
     const secrets = { gatewayApiKey: gatewayKey, dbhubDsn: '', obsidianApiKey: 'only-obsidian' };
     const specs = buildServerSpecs(s, secrets, root);
-    assert.equal(specs.length, 13);
-    assert.equal(new Set(specs.map((item) => item.id)).size, 13);
+    assert.equal(specs.length, 14);
+    assert.equal(new Set(specs.map((item) => item.id)).size, 14);
     assert.ok(specs.find((item) => item.id === 'filesystem').args.some((arg) => arg.includes('@j0hanz')));
     assert.ok(specs.find((item) => item.id === 'desktop-commander').entry.includes('@wonderwhy-er'));
     assert.ok(specs.find((item) => item.id === 'serena').args.includes('start-mcp-server'));
@@ -156,5 +156,9 @@ test('all thirteen README servers use the real packages and isolated credentials
     assert.equal(specs.find((item) => item.id === 'git').env.OBSIDIAN_API_KEY, undefined);
     assert.ok(specs.find((item) => item.id === 'simple-files-vectorstore').env.WATCH_CONFIG_FILE.endsWith('vector-watch.json'));
     assert.ok(specs.find((item) => item.id === 'dbhub').env.DSN.startsWith('sqlite:'));
+    const email = specs.find((item) => item.id === 'email');
+    assert.ok(email, 'email server is present');
+    assert.ok(String(email.entry).replaceAll('\\', '/').includes('@n24q02m/email/bin/cli.mjs'));
+    assert.match(email.env.EMAIL_ACCOUNTS_FILE || '', /accounts\.toml/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

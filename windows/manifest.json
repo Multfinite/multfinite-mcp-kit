@@ -19,7 +19,8 @@
       "@bytebase/dbhub@1.6.1",
       "pyright@1.1.414",
       "typescript-language-server@6.1.0",
-      "typescript@5.9.3"
+      "typescript@5.9.3",
+      "@n24q02m/email@1.52.0"
     ],
     "codebase": [
       "codebase-memory-mcp@0.12.1"
@@ -73,6 +74,7 @@
     "dbhub",
     "simple-files-vectorstore",
     "markitdown",
-    "obsidian"
+    "obsidian",
+    "email"
   ]
 }
