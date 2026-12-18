@@ -1,8 +1,8 @@
 # MCP Kit — стандартная процедура установки и развёртывания (SOP)
 
-Статус: рабочий процедурный документ (as-built + воспроизводимая процедура).  
-Область: Multfinite MCP Kit (`P:\multfinite-mcp-kit`) + клиентская регистрация MCP в OpenCode.  
-Дата актуализации: 2026-12-17.
+Статус: рабочий процедурный документ (воспроизводимая процедура).
+Область: Multfinite MCP Kit (репозиторий `multfinite-mcp-kit`) + клиентская регистрация MCP в OpenCode.
+Дата актуализации: 2026-12-17 (шаблон; фактические as-built данные вести вне репозитория).
 
 Документ фиксирует **канонические имена** машин, MCP-серверов, ролей/агентов и воспроизводимые шаги установки/включения. Секреты (API-ключи, токены, пароли приложений) в документ не записываются — только имена переменных/файлов и процедура обращения с ними.
 
@@ -12,7 +12,7 @@
 
 | Термин | Значение |
 |---|---|
-| `machine` | Машина/контур размещения MCP-сервисов. Канонические имена: `host`, `workstation`, `wsl-debian`. |
+| `machine` | Машина/контур размещения MCP-сервисов. Канонические имена: `host`, `workstation`, `wsl-debian` (можно расширять по тому же slug-правилу). |
 | `service` | Идентификатор MCP-сервера внутри машины (slug). |
 | `LOCAL` | Нативные MCP-серверы на машине + локальный gateway (без Docker). |
 | `GLOBAL` | Docker Compose стек MCP-серверов + gateway (loopback). |
@@ -23,8 +23,8 @@
 
 - Каноническое имя сервиса в конфигурациях/маршрутах: **`<machine>-<service>`** (для сервисов, существующих на нескольких машинах префикс машины обязателен).
 - Маршрут gateway: `/{machine}/{service}/mcp`.
-- Единая точка входа (данное развёртывание): `http://127.0.0.1:12080` (nginx; наружу — через отдельный туннель/прокси по политике окружения). Клиенту выдаётся только URL + клиентский API-ключ; внутренние ключи gateway подставляет nginx.
-- Примеры: `host-filesystem` → `http://127.0.0.1:12080/host/filesystem/mcp`, `wsl-debian-cognee` → `http://127.0.0.1:12080/wsl/debian/cognee/mcp`.
+- Единая точка входа: `http://<gateway-host>:<port>` (nginx/gateway; наружу — только через разрешённый туннель/прокси по политике окружения). Клиенту выдаётся только URL + клиентский API-ключ; внутренние ключи gateway подставляет nginx.
+- Примеры: `host-filesystem` -> `http://<gateway-host>:<port>/host/filesystem/mcp`, `wsl-debian-cognee` -> `http://<gateway-host>:<port>/wsl/debian/cognee/mcp`.
 
 ### 1.2. Канонические роли/агенты HYAI (имена)
 
@@ -63,13 +63,13 @@
 | LOCAL (Linux) | Linux/WSL | `linux/install-local-servers.sh` + `common/local-control.mjs` | Нативные MCP-серверы + локальный gateway. |
 | Клиент (OpenCode) | рабочая станция пользователя | `~/.config/opencode/opencode.jsonc` (`mcp.servers`) | Регистрация MCP (local stdio или remote HTTP). |
 
-### 2.2. LOCAL Windows — состав (канонический)
+### 2.2. LOCAL — состав (канонический)
 
-Источник истины: `windows/manifest.json` (версии/пакеты) + `windows/local-kit.mjs` (спеки запуска).
+Источник истины: `windows/manifest.json` (версии/пакеты) + `windows/local-kit.mjs` (спеки запуска). Builder общий для Windows и Linux (`common/local-control.mjs` использует те же спеки).
 
 | Server ID | Тип | Пакет/источник | Примечание |
 |---|---|---|---|
-| `desktop-commander` | node (stdio) | `@wonderwhy-er/desktop-commander@0.3.3` | desktop/fs/process tools; telemetry off. |
+| `desktop-commander` | node (stdio) | `@wonderwhy-er/desktop-commander@0.3.3` | Desktop/fs/process tools; telemetry off. |
 | `everything-search` | python (stdio) | `mcp-server-everything-search==0.3.3` | Требует Everything SDK (`runtime/everything-sdk`). |
 | `filesystem` | node (stdio) | local launcher + `@j0hanz/filesystem-mcp@2.20.0` | Доступ к `projectsDir`/`writingDir` из local settings. |
 | `windows-mcp` / `linux-desktop` | python (stdio) | `windows-mcp==0.8.9` (Windows) / `universal-computer-control[...]` (Linux) | Платформозависимый ID. |
@@ -86,24 +86,23 @@
 
 Итого LOCAL-серверов: **14** (см. `tests/test-windows-gateway.mjs`).
 
-### 2.3. Средовой реестр MCP (данное развёртывание, OpenCode)
+### 2.3. Реестр MCP (шаблон именования)
 
-Клиентские имена (OpenCode `mcp.servers`) — канонические для этого окружения:
+Клиентские имена в OpenCode (`mcp.servers`) должны следовать соглашению:
 
-- **Локальные (stdio, машина пользователя):** `blender`, `vipermesh-blender`, `nanogpt`, `email`.
-- **Remote через gateway 127.0.0.1:12080 (machine-service):**
-  - `wsl-debian-*`: `cognee`, `graphiti`, `memory-bank-mcp`, `gdrive`, `sequentialthinking`, `duckduckgo`, `fetch`, `io-draw`, `mcp-compass`, `context7`, `neo4j-global`, `qdrant-global`, `playwright`.
-  - `host-*`: `desktop-commander`, `everything-search`, `filesystem`, `windows-mcp`, `git` (disabled), `codegraph`, `codebase-memory-mcp`, `serena`, `playwright`, `dbhub`, `simple-files-vectorstore`, `markitdown`, `obsidian`, `yandex-music`, `vscode-as-mcp`.
-  - `workstation-*`: `desktop-commander`, `everything-search`, `filesystem`, `windows-mcp`, `git` (disabled), `codegraph`, `codebase-memory-mcp`, `serena`, `playwright`, `dbhub`, `simple-files-vectorstore`, `markitdown`, `obsidian`.
+- **Локальные (stdio, машина пользователя):** короткое имя, пример — `email`, `blender`, `<local-tool>`.
+- **Remote через gateway `<gateway-host>:<port>` (machine-service):** `<machine>-<service>` -> `http://<gateway-host>:<port>/<machine>/<service>/mcp`.
+  - `wsl-debian-*`: memory/knowledge/web утилиты (пример: `cognee`, `graphiti`, `memory-bank-mcp`, `gdrive`, `sequentialthinking`, `duckduckgo`, `fetch`, `io-draw`, `mcp-compass`, `context7`, `neo4j-global`, `qdrant-global`, `playwright`).
+  - `host-*` / `workstation-*`: нативные desktop/code/search утилиты машины (пример: `desktop-commander`, `everything-search`, `filesystem`, `windows-mcp`, `codegraph`, `codebase-memory-mcp`, `serena`, `playwright`, `dbhub`, `simple-files-vectorstore`, `markitdown`, `obsidian`; опционально — доменные/локальные сервисы).
 
-Примечание: `host-git` и `workstation-git` присутствуют в конфиге, но **disabled** (политика: git-операции — через терминал с учёткой пользователя).
+Примечание: серверы, которые дают риск обхода политики (например git write через MCP), регистрировать как `enabled: false` или не регистрировать; git/GitHub — через терминал с учёткой пользователя.
 
 ---
 
 ## 3. Предусловия
 
 ### 3.1. Общее
-- Доступ к репозиторию `P:\multfinite-mcp-kit` (или его копии) и к конфигу OpenCode `~/.config/opencode/opencode.jsonc`.
+- Доступ к репозиторию `multfinite-mcp-kit` и к конфигу OpenCode `~/.config/opencode/opencode.jsonc`.
 - Секреты не хранить в git и не печатать в логах/чате.
 
 ### 3.2. GLOBAL
@@ -159,7 +158,7 @@ bash linux/run-local-servers.sh start   # или node common/local-control.mjs s
 
 ### 4.4. Конфигурация kit (config-driven контур)
 
-1. Скопировать пример: `kit.config.example.yaml` → `kit.config.yaml` (значения — только относительные пути/hostname/ссылки на секреты; никаких абсолютных путей, IP и значений секретов).
+1. Скопировать пример: `kit.config.example.yaml` -> `kit.config.yaml` (значения — только относительные пути/hostname/ссылки на секреты; никаких абсолютных путей, IP и значений секретов).
 2. Проверить по схеме (draft-07):
    ```bash
    npx ajv validate -s kit.schema.json -d kit.config.yaml
@@ -171,7 +170,7 @@ bash linux/run-local-servers.sh start   # или node common/local-control.mjs s
 
 ## 5. Подключение MCP в OpenCode (клиент)
 
-Файл: `C:\Users\Multfinite\.config\opencode\opencode.jsonc` (в этом окружении). Перед правкой — бэкап.
+Файл: `~/.config/opencode/opencode.jsonc` (путь зависит от ОС/профиля). Перед правкой — бэкап.
 
 ### 5.1. Local stdio MCP (пример: email)
 
@@ -181,7 +180,7 @@ bash linux/run-local-servers.sh start   # или node common/local-control.mjs s
   "command": ["npx", "-y", "@n24q02m/email@1.52.0"],
   "enabled": true,
   "environment": {
-    "EMAIL_ACCOUNTS_FILE": "C:\\Users\\Multfinite\\.email\\accounts.toml"
+    "EMAIL_ACCOUNTS_FILE": "~/.email/accounts.toml"
   }
 }
 ```
@@ -193,7 +192,7 @@ bash linux/run-local-servers.sh start   # или node common/local-control.mjs s
 ```jsonc
 "<machine>-<service>": {
   "type": "remote",
-  "url": "http://127.0.0.1:12080/<machine>/<service>/mcp",
+  "url": "http://<gateway-host>:<port>/<machine>/<service>/mcp",
   "headers": { "X-API-Key": "<REDACTED>" }
 }
 ```
@@ -207,7 +206,7 @@ bash linux/run-local-servers.sh start   # или node common/local-control.mjs s
 ### 6.1. Что делает
 Универсальный IMAP/SMTP MCP (multi-account): поиск/чтение/отправка/организация писем и вложения. Аккаунты описываются в `accounts.toml`; Outlook/Hotmail/Live — OAuth2 device code (без пароля почты в конфиге), Gmail/Yandex/iCloud/custom — app password / IMAP+SMTP.
 
-### 6.2. Установка/включение (выполнено, воспроизводимо)
+### 6.2. Установка/включение (воспроизводимо)
 
 1. Зафиксировать пакет: `@n24q02m/email@1.52.0` (CLI: `email`, stdio MCP по умолчанию).
 2. **MCP Kit (LOCAL контур, общий для Windows/Linux):**
@@ -218,25 +217,25 @@ bash linux/run-local-servers.sh start   # или node common/local-control.mjs s
 3. **OpenCode:** добавить/включить сервер `email` (см. 5.1). Перезапустить/перезагрузить MCP-сессию OpenCode после изменения.
 4. **Аккаунты (локально, без секретов в git):** создать `~/.email/accounts.toml` (одна таблица `[accounts.<id>]` на ящик).
 
-### 6.3. Аккаунты (канонические ID этого окружения)
+### 6.3. Реестр аккаунтов (шаблон, без секретов)
 
-| account id | email | auth | статус |
+Вести реестр аккаунтов как таблицу. Реальные адреса/ID — в приватном локальном конфиге; в репозиторий не коммитить.
+
+| account id (пример) | mailbox | auth | статус |
 |---|---|---|---|
-| `gmail_multfinite` | `Multfinite@gmail.com` | Google App Password | enabled |
-| `gmail_soviethunterfsgc` | `SovietHunterFSGC@gmail.com` | Google App Password | enabled |
-| `gmail_misha135n2` | `misha135n2@gmail.com` | Google App Password | enabled |
-| `yandex_misha135n2` | `misha135n2@yandex.ru` | Yandex App Password + IMAP/SMTP | enabled |
-| `outlook_multfinite` | `multfinite@outlook.com` | OAuth2 device code (token в `~/.email/tokens.json`) | enabled |
+| `gmail_<id>` | `<user>@gmail.com` | Google App Password | enabled/disabled |
+| `yandex_<id>` | `<user>@yandex.ru` | Yandex App Password + IMAP/SMTP | enabled/disabled |
+| `outlook_<id>` | `<user>@outlook.com` | OAuth2 device code (token в `~/.email/tokens.json`) | enabled/disabled |
 
 ### 6.4. Подключение ящиков (без передачи секрета в чат)
 
 - **Outlook (OAuth2, без пароля почты):**
   ```powershell
-  npx -y @n24q02m/email@1.52.0 auth outlook multfinite@outlook.com
+  npx -y @n24q02m/email@1.52.0 auth outlook <user@outlook.com>
   ```
-  Открыть https://www.microsoft.com/link, ввести код из терминала, подтвердить вход. Токен сохранится в `~/.email/tokens.json`. Затем `enabled = true` для `outlook_multfinite`.
-- **Gmail (App Password, 2FA обязательна):** https://myaccount.google.com/apppasswords → создать пароль приложения → вписать в `password` локально в `~/.email/accounts.toml` → `enabled = true`.
-- **Yandex (App Password + IMAP):** https://id.yandex.ru/security/app-passwords; IMAP включить в настройках Яндекс Почты. Вписать пароль локально → `enabled = true`.
+  Открыть https://www.microsoft.com/link, ввести код из терминала, подтвердить вход. Токен сохранится в `~/.email/tokens.json`. Затем `enabled = true` для соответствующего аккаунта.
+- **Gmail (App Password, 2FA обязательна):** https://myaccount.google.com/apppasswords -> создать пароль приложения -> вписать в `password` локально в `~/.email/accounts.toml` -> `enabled = true`.
+- **Yandex (App Password + IMAP):** https://id.yandex.ru/security/app-passwords; IMAP включить в настройках почты. Вписать пароль локально -> `enabled = true`.
 
 Проверка (без вывода секретов):
 ```powershell
@@ -262,7 +261,7 @@ npx -y @n24q02m/email@1.52.0 status
 | Отсутствие legacy | `node --test tests/test-no-legacy-installation.mjs` | pass |
 | Linux регистрация | `bash tests/test-linux-service-registration.sh` | pass |
 | Email статус | `npx -y @n24q02m/email@1.52.0 status` | `configured`, нужные аккаунты enabled |
-| MCP в OpenCode | перезагрузка сессии → `email` доступен | инструменты `messages/folders/attachments/config/help` видны |
+| MCP в OpenCode | перезагрузка сессии -> `email` доступен | инструменты `messages/folders/attachments/config/help` видны |
 | Git hygiene | секреты не в diff (`git diff --stat`, проверка на токены/ключи) | только intended файлы |
 
 ---
@@ -271,7 +270,7 @@ npx -y @n24q02m/email@1.52.0 status
 
 - **GLOBAL:** `start/stop/status/logs/apply/remove` через `linux/run-global-servers.*` / `windows/run-global-servers.*` (обёртки над `common/stack.mjs`). `apply` пересоздаёт только gateway/llm-proxy/embeddings/graphiti/cognee; volumes сохраняются.
 - **LOCAL Windows:** `.\windows\run-local.ps1 gateway-start|...` (см. `docs/OPERATIONS.md`).
-- **Doctor:** `doctor.ps1` / `doctor.sh` / `node doctor.mjs` → `dist/doctor-report.json` (формат в `docs/reference/doctor-report-format.md`).
+- **Doctor:** `doctor.ps1` / `doctor.sh` / `node doctor.mjs` -> `dist/doctor-report.json` (формат в `docs/reference/doctor-report-format.md`).
 - **Страницы:** `node gen-pages.mjs ...` (только из шаблонов; генерируемое не коммитить).
 
 ---
@@ -295,9 +294,14 @@ npx -y @n24q02m/email@1.52.0 status
 
 ---
 
-## 11. As-built (данное изменение, 2026-12-17)
+## 11. Журнал развёртывания (As-built) — шаблон
 
-- Добавлен и включён MCP `email` (`@n24q02m/email@1.52.0`, stdio) в OpenCode (`~/.config/opencode/opencode.jsonc`, `enabled: true`, `EMAIL_ACCOUNTS_FILE=~/.email/accounts.toml`). Бэкап конфига создан до правки.
-- В `P:\multfinite-mcp-kit` добавлен сервер `email` в общий LOCAL-контур: `windows/manifest.json`, `windows/local-kit.mjs` (общий builder для Windows/Linux), тесты `tests/test-windows-gateway.mjs`, `tests/test-local-cli.mjs` (тест gateway — pass).
-- Создан локальный `~/.email/accounts.toml` с 5 аккаунтами (все enabled). Outlook (`multfinite@outlook.com`) подключён через OAuth2 device-code (токен в `~/.email/tokens.json`); Gmail/Yandex — app-password в локальном accounts-файле (секреты не фиксировались в документе/репозитории).
-- Коммит в репозиторий не выполнялся в рамках этого шага (изменения в рабочем дереве MCP Kit + локальные конфиги вне репозитория).
+Заполнять локально/в приватном контуре; персональные данные, адреса и секреты в репозиторий не коммитить.
+
+- Дата/оператор: `<YYYY-MM-DD, operator>`.
+- Добавленный/изменённый MCP: `<name>` (`<package@version>`, transport), статус `enabled/disabled`.
+- Изменённые файлы репозитория: `<список>`.
+- Локальные конфиги (вне репозитория): `<пути>`, бэкап создан: `<да/нет>`.
+- Аккаунты/доступы: `<кол-во/ID без секретов>`, метод auth (OAuth/app password), результат проверки (`status`).
+- Проверки: `<tests/commands + результат>`.
+- Ограничения/риски: `<что не проверено>`.
