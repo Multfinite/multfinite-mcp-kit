@@ -88,6 +88,18 @@ rotate-key фиксирует реализованный `rotate-key.mjs` и с�
 контуре оператора — запуск на машине с nginx; стенд этим документом
 не подменяется.
 
+## 7. После перезагрузки Windows gateway не поднялся сам
+
+| Симптом | Проверка | Действие | Трассировка |
+|---|---|---|---|
+| После перезагрузки порт gateway не слушается, задача автостарта `Ready`, но `LastTaskResult = 267011` (ни разу не запускалась) | Триггер задачи — «При входе» (`MSFT_TaskLogonTrigger`), а учётная запись задачи не входит в систему (служебный/автоматизационный аккаунт, ВМ стоит на экране входа): событие входа не наступает | Зарегистрируйте автостарт от машинного запуска: `windows/run-local.ps1 register-service -RunAtBoot` (аналогично `windows/run-global-servers.ps1`) — задача получает boot-триггер и S4U-принципал (учётная запись не обязана быть в системе) плюс watchdog каждые 10 минут. Для смены владельца задачи добавьте `-User <учётная запись>` | реализации (`windows/service-registration.ps1`) |
+| Задача автостарта падает с `LastTaskResult = 2147942402` (`0x80070002`, файл не найден) | В действии задачи зашит путь к `pwsh.exe` внутри версионированного AppX-пакета Store-версии PowerShell (`Microsoft.PowerShell_<версия>...`): после обновления PowerShell каталог исчезает. Прежняя регистрация из PowerShell 7 брала путь из `PSHOME` | Обновите `windows/service-registration.ps1` (теперь интерпретатор — системный Windows PowerShell 5.1, затем стабильный App Execution Alias, и только потом `PSHOME`) и повторите `register-service` | реализации (`windows/service-registration.ps1`) |
+| В системе несколько задач `Multfinite-MCPKit-local-*` и/или `...-autofix` с разными принципалами | `Get-ScheduledTask | Where-Object TaskName -like 'Multfinite-MCPKit-local-*'`: активной должна быть одна штатная задача с понятным триггером (boot+watchdog для `-RunAtBoot`) и одной командой старта | Удалите устаревшие/дублирующие задачи или оставьте их отключёнными (`Disabled`); иначе один gateway стартует с разными учётными записями и путает состояние | реализации (`windows/service-registration.ps1`) |
+| Задача автозапуска GLOBAL завершилась с `LastTaskResult = 1` сразу после входа; в её логе `failed to connect to the docker API ... dockerDesktopLinuxEngine` (контейнеры могли подняться позже только по `restart`-политике) | Обёртка автозапуска GLOBAL стартует одновременно с Docker Desktop и опрашивает `docker info` без ожидания; в Windows PowerShell 5.1 stderr первой же неудачной пробы при `$ErrorActionPreference = 'Stop'` становится исключением до цикла ожидания. Повторного триггера у задачи нет | Ждите готовность Docker в цикле (нативный вызов при `$ErrorActionPreference = 'Continue'` с проверкой `$LASTEXITCODE`) и добавьте задаче watchdog-триггер с повтором (например, `PT10M`) и `MultipleInstances IgnoreNew`; после входа проверьте `docker ps` и `LastTaskResult` | реализации (GLOBAL lifecycle, `docs/OPERATIONS.md`) |
+| `windows-mcp` в статусе `error` (`Server stopped (exit 1)`), в `logs/windows-mcp.log` — `RuntimeError: No active interactive desktop for physical input control`; задача автостарта выходит с кодом 1 | Gateway запущен как S4U в сеансе 0 без активного рабочего стола, а слой физического ввода `windows-mcp` включён по умолчанию и требует интерактивный рабочий стол | Для служебной учётной записи, запускающей gateway без входа, отключите слой физического ввода в `~/.windows-mcp/config.toml` этой учётной записи (`[control]` и `enabled = false`; альтернатива — `--no-control`/`WINDOWS_MCP_CONTROL=false`) и перезапустите gateway. Инструменты, управляющие рабочим столом, всё равно требуют интерактивного сеанса | реализации (`windows/local-kit.mjs`, windows-mcp) |
+| Внешний вход через reverse proxy отвечает `502`, `oauth2-proxy` уходит в цикл перезапуска с ошибкой OIDC discovery | Сам reverse proxy не слушает порт входа; задача его запуска не выполнилась (скрипт запуска отсутствует или упал). В журнале задачи — ненулевой `LastTaskResult` | Восстановите скрипт запуска proxy (идемпотентный: уже слушающий порт — успех, устаревший pid-файл очищается) и перезапустите задачу (`Start-ScheduledTask`); после подъёма proxy `oauth2-proxy` выходит из цикла сам | реализации (`windows/service-registration.ps1`; reverse-proxy оператора) |
+| Сервис поднялся после ручного запуска, но после следующей перезагрузки снова не стартует | Проверьте, что активная задача не на logon-триггере, интерпретатор в её действии стабильный (не AppX-путь), а watchdog-триггер (`PT10M`) присутствует | Повторите `register-service -RunAtBoot`; проверка — `Start-ScheduledTask` и `Get-ScheduledTaskInfo` (ожидается `0`/`267009` в работе), затем проба порта gateway | реализации (`windows/service-registration.ps1`) |
+
 ## Проверено
 
 - Входы прочитаны целиком: `OPERATIONS.md`,
@@ -99,4 +111,6 @@ rotate-key фиксирует реализованный `rotate-key.mjs` и с�
 - Поиск по файлу: абсолютных путей (drive-letter/backslash),
   IP-адресов и значений секретов нет; только относительные имена,
   slug'и и `KIT_*`.
-- `secrets/` не тронут; код не изменён; коммит не делался.
+- `secrets/` не тронут; изменения кода — только автостарт Windows (§7:
+  `windows/service-registration.ps1`, `windows/run-local.ps1`,
+  `windows/run-global-servers.ps1`).

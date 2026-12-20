@@ -89,3 +89,26 @@ test('the autostart guide names the helper and the legacy-unit pitfall', () => {
   assert.match(doc, /wsl-keepalive\.ps1 -Distribution Debian -Register/);
   assert.match(doc, /user@1000/);
 });
+
+test('Windows autostart survives headless boot and PowerShell updates', () => {
+  const registration = read('windows/service-registration.ps1');
+  // The task stores an absolute interpreter path: the inbox Windows PowerShell
+  // is tried before the versioned AppX PSHOME, which disappears on updates.
+  assert.match(registration, /System32\\WindowsPowerShell\\v1\.0\\powershell\.exe/);
+  assert.match(registration, /New-ScheduledTaskTrigger -AtStartup/);
+  assert.match(registration, /LogonType S4U/);
+  assert.match(registration, /RepetitionInterval \(New-TimeSpan -Minutes 10\)/);
+
+  for (const file of ['windows/run-local.ps1', 'windows/run-global-servers.ps1']) {
+    const runner = read(file);
+    assert.match(runner, /\[switch\]\$RunAtBoot/, `${file} exposes -RunAtBoot`);
+    assert.match(runner, /\[string\]\$User = ''/, `${file} exposes -User`);
+    assert.match(runner, /-RunAtBoot:\$RunAtBoot/, `${file} forwards -RunAtBoot`);
+    assert.match(runner, /-User \$User/, `${file} forwards -User`);
+  }
+
+  const guide = read('docs/TROUBLESHOOTING.md');
+  assert.match(guide, /-RunAtBoot/);
+  assert.match(guide, /S4U/);
+  assert.match(guide, /No active interactive desktop/);
+});

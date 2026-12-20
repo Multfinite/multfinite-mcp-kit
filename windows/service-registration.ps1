@@ -37,19 +37,25 @@ function Test-McpKitSameAccount([string]$Left, [string]$Right) {
     return [string]::Equals($Left, $Right, [StringComparison]::OrdinalIgnoreCase)
 }
 
-function Get-McpKitScheduledTaskIdentity([ValidateSet('global','local')][string]$Kind, [string]$Directory) {
+function Get-McpKitScheduledTaskIdentity([ValidateSet('global','local')][string]$Kind, [string]$Directory, [string]$User = '') {
     $full = [IO.Path]::GetFullPath($Directory)
     $root = [IO.Path]::GetPathRoot($full)
     if ($full.Length -gt $root.Length) { $full = $full.TrimEnd('\', '/') }
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-    $user = if ($identity.User) { $identity.User.Value } else { $identity.Name }
-    $material = "$Kind`n$user`n$($full.ToUpperInvariant())"
+    $account = if ([string]::IsNullOrWhiteSpace($User)) { $identity.Name } else { $User }
+    $accountSid = if ([string]::IsNullOrWhiteSpace($User)) {
+        if ($identity.User) { $identity.User.Value } else { $identity.Name }
+    } else {
+        ConvertTo-McpKitAccountSid $account
+    }
+    if (-not $accountSid) { throw "Windows account '$account' was not found." }
+    $material = "$Kind`n$accountSid`n$($full.ToUpperInvariant())"
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $digest = ([BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($material))) -replace '-', '').ToLowerInvariant() }
     finally { $sha.Dispose() }
     return [pscustomobject]@{
         Directory = $full
-        User = $identity.Name
+        User = $account
         Key = $digest.Substring(0, 16)
         TaskName = "Multfinite-MCPKit-$Kind-$($digest.Substring(0, 16))"
         Description = "MCPKIT-MANAGED: v1 kind=$Kind key=$($digest.Substring(0, 16))"
@@ -60,7 +66,9 @@ function Register-McpKitScheduledTask(
     [ValidateSet('global','local')][string]$Kind,
     [string]$Directory,
     [string]$ScriptPath,
-    [string[]]$StartArguments
+    [string[]]$StartArguments,
+    [string]$User = '',
+    [switch]$RunAtBoot
 ) {
     if ($env:OS -ne 'Windows_NT') { throw 'Task Scheduler registration is available only on Windows.' }
     if (-not (Get-Command Register-ScheduledTask -ErrorAction SilentlyContinue)) { throw 'The Windows Task Scheduler PowerShell module is unavailable.' }
@@ -68,7 +76,7 @@ function Register-McpKitScheduledTask(
     if (-not (Test-Path -LiteralPath $ScriptPath -PathType Leaf)) { throw "Runner not found: $ScriptPath" }
     $ScriptPath = [IO.Path]::GetFullPath($ScriptPath)
 
-    $identity = Get-McpKitScheduledTaskIdentity $Kind $Directory
+    $identity = Get-McpKitScheduledTaskIdentity $Kind $Directory -User $User
     $existing = Get-ScheduledTask -TaskName $identity.TaskName -TaskPath '\' -ErrorAction SilentlyContinue
     if ($existing -and $existing.Description -cne $identity.Description) {
         throw "Refusing to replace a scheduled task not owned by MCP Kit: $($identity.TaskName)"
@@ -77,12 +85,26 @@ function Register-McpKitScheduledTask(
         throw "The existing MCP Kit task belongs to another Windows account: $($identity.TaskName)"
     }
 
-    $engineName = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
-    $powershell = Join-Path $PSHOME $engineName
-    if (-not (Test-Path -LiteralPath $powershell -PathType Leaf)) {
-        $engine = Get-Command $engineName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if ($engine) { $powershell = $engine.Source }
-        else { throw "PowerShell executable '$engineName' was not found in PSHOME or PATH." }
+    # The task stores an absolute interpreter path. PSHOME inside the Microsoft
+    # Store pwsh package points at a versioned folder (Microsoft.PowerShell_<version>)
+    # that disappears on the next PowerShell update: the task then fails with
+    # 0x80070002 (file not found) before running a single line. Prefer the inbox
+    # Windows PowerShell path, then the stable App Execution Alias, and use PSHOME
+    # only as the last resort.
+    $inboxPowerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $aliasPowerShell = if ($env:LOCALAPPDATA) { Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\pwsh.exe' } else { '' }
+    $powershell = $null
+    foreach ($candidate in @($inboxPowerShell, $aliasPowerShell)) {
+        if ($candidate -and (Test-Path -LiteralPath $candidate -PathType Leaf)) { $powershell = $candidate; break }
+    }
+    if (-not $powershell) {
+        $engineName = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
+        $powershell = Join-Path $PSHOME $engineName
+        if (-not (Test-Path -LiteralPath $powershell -PathType Leaf)) {
+            $engine = Get-Command $engineName -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($engine) { $powershell = $engine.Source }
+            else { throw "PowerShell executable '$engineName' was not found in PSHOME or PATH." }
+        }
     }
     $wscript = Join-Path $env:SystemRoot 'System32\wscript.exe'
     if (-not (Test-Path -LiteralPath $wscript -PathType Leaf)) { throw "wscript.exe was not found at $wscript." }
@@ -94,17 +116,30 @@ function Register-McpKitScheduledTask(
         '-ExecutionPolicy', 'Bypass', '-File', $ScriptPath) + @($StartArguments)
     $argumentLine = (($arguments | ForEach-Object { ConvertTo-McpKitCommandLineArgument ([string]$_) }) -join ' ')
     $action = New-ScheduledTaskAction -Execute $wscript -Argument $argumentLine -WorkingDirectory (Split-Path -Parent $ScriptPath)
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $identity.User
-    # A logon trigger alone misses a resume from sleep and a task that exited
+    $triggers = @()
+    if ($RunAtBoot) {
+        # A boot trigger runs without an interactive logon. A VM or a server that
+        # reboots and stays at the sign-in screen never fires a logon trigger, so
+        # a logon-only task silently leaves the gateway down. S4U stores no
+        # password; the account does not need to be signed in.
+        $boot = New-ScheduledTaskTrigger -AtStartup
+        try { $boot.Delay = 'PT1M' } catch { }
+        $triggers += $boot
+        $principal = New-ScheduledTaskPrincipal -UserId $identity.User -LogonType S4U -RunLevel Highest
+    } else {
+        $triggers += New-ScheduledTaskTrigger -AtLogOn -User $identity.User
+        $principal = New-ScheduledTaskPrincipal -UserId $identity.User -LogonType Interactive -RunLevel Limited
+    }
+    # A logon/boot trigger alone misses a resume from sleep and a task that exited
     # while the user stayed signed in. The start command is idempotent, so a
     # slow watchdog keeps the service available without duplicating containers
     # or processes (MultipleInstances IgnoreNew).
     $watchdog = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(2)) -RepetitionInterval (New-TimeSpan -Minutes 10)
-    $principal = New-ScheduledTaskPrincipal -UserId $identity.User -LogonType Interactive -RunLevel Limited
+    $triggers += $watchdog
     $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -MultipleInstances IgnoreNew `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-    $task = New-ScheduledTask -Action $action -Trigger @($trigger, $watchdog) -Settings $settings -Principal $principal -Description $identity.Description
+    $task = New-ScheduledTask -Action $action -Trigger $triggers -Settings $settings -Principal $principal -Description $identity.Description
     $registeredName = $identity.TaskName
     try {
         Register-ScheduledTask -TaskName $identity.TaskName -TaskPath '\' -InputObject $task -Force | Out-Null
@@ -121,19 +156,20 @@ function Register-McpKitScheduledTask(
         $registered = Get-ScheduledTask -TaskName $watchdogName -TaskPath '\'
         if ($registered.State -ne 'Running') { Start-ScheduledTask -TaskName $watchdogName -TaskPath '\' }
         Write-Warning ("Task '$($identity.TaskName)' is owned by another/elevated session and was not changed: $($_.Exception.Message.Trim())")
-        Write-Warning "Registered the $Kind watchdog task '$watchdogName' instead; it restarts the service every 10 minutes. Re-run this command from an elevated PowerShell to update the logon task itself."
+        Write-Warning "Registered the $Kind watchdog task '$watchdogName' instead; it restarts the service every 10 minutes. Re-run this command from an elevated PowerShell to update the auto-start task itself."
         return
     }
 
     $registered = Get-ScheduledTask -TaskName $identity.TaskName -TaskPath '\'
     if ($registered.State -ne 'Running') { Start-ScheduledTask -TaskName $identity.TaskName -TaskPath '\' }
-    Write-Host "Registered $Kind auto-start task '$($identity.TaskName)' for the current user's logon and requested one start now."
+    $triggerText = if ($RunAtBoot) { "at machine startup (S4U, account $($identity.User)) with a 10-minute watchdog" } else { "at the logon of $($identity.User) with a 10-minute watchdog" }
+    Write-Host "Registered $Kind auto-start task '$($identity.TaskName)' $triggerText and requested one start now."
 }
 
-function Unregister-McpKitScheduledTask([ValidateSet('global','local')][string]$Kind, [string]$Directory) {
+function Unregister-McpKitScheduledTask([ValidateSet('global','local')][string]$Kind, [string]$Directory, [string]$User = '') {
     if ($env:OS -ne 'Windows_NT') { throw 'Task Scheduler registration is available only on Windows.' }
     if (-not (Get-Command Unregister-ScheduledTask -ErrorAction SilentlyContinue)) { throw 'The Windows Task Scheduler PowerShell module is unavailable.' }
-    $identity = Get-McpKitScheduledTaskIdentity $Kind $Directory
+    $identity = Get-McpKitScheduledTaskIdentity $Kind $Directory -User $User
     $watchdogName = "$($identity.TaskName)-watchdog"
     foreach ($name in @($watchdogName, $identity.TaskName)) {
         $existing = Get-ScheduledTask -TaskName $name -TaskPath '\' -ErrorAction SilentlyContinue

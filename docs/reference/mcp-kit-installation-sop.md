@@ -270,6 +270,7 @@ npx -y @n24q02m/email@1.52.0 status
 
 - **GLOBAL:** `start/stop/status/logs/apply/remove` через `linux/run-global-servers.*` / `windows/run-global-servers.*` (обёртки над `common/stack.mjs`). `apply` пересоздаёт только gateway/llm-proxy/embeddings/graphiti/cognee; volumes сохраняются.
 - **LOCAL Windows:** `.\windows\run-local.ps1 gateway-start|...` (см. `docs/OPERATIONS.md`).
+- **Автозапуск:** `register-service` ставит задачу Планировщика. На машинах, которые должны поднимать стек без интерактивного входа (ВМ, сервер), используйте `-RunAtBoot`: boot-триггер, S4U-принципал и watchdog каждые 10 минут; `-User` задаёт владельца задачи. Интерпретатор в задаче фиксируется на системном Windows PowerShell 5.1 (не `PSHOME` Store-версии pwsh), чтобы обновление PowerShell не ломало задачу. После перезагрузки проверьте `Get-ScheduledTaskInfo` (`LastTaskResult`) и порт gateway.
 - **Doctor:** `doctor.ps1` / `doctor.sh` / `node doctor.mjs` -> `dist/doctor-report.json` (формат в `docs/reference/doctor-report-format.md`).
 - **Страницы:** `node gen-pages.mjs ...` (только из шаблонов; генерируемое не коммитить).
 

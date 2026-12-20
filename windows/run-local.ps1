@@ -16,7 +16,12 @@ param(
     [string]$Server = '',
     [ValidateRange(1, 65535)]
     [int]$GatewayPort = 13001,
-    [string]$Directory = $(if ($env:MCPKIT_LOCAL_DIR) { $env:MCPKIT_LOCAL_DIR } else { Join-Path $env:USERPROFILE 'mcp-kit\local' })
+    [string]$Directory = $(if ($env:MCPKIT_LOCAL_DIR) { $env:MCPKIT_LOCAL_DIR } else { Join-Path $env:USERPROFILE 'mcp-kit\local' }),
+    # register-service options: -RunAtBoot creates a machine-start task (S4U,
+    # runs without an interactive logon); -User selects the account that owns
+    # the task (default: the current account).
+    [switch]$RunAtBoot,
+    [string]$User = ''
 )
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This script must be run in a Windows user session.' }
@@ -372,9 +377,9 @@ try {
         'logs'                { Show-Logs $Server }
         'register-service'    {
             $null = Get-Configuration
-            Register-McpKitScheduledTask -Kind local -Directory $BaseDir -ScriptPath $PSCommandPath -StartArguments @('gateway-start', '-Directory', $BaseDir)
+            Register-McpKitScheduledTask -Kind local -Directory $BaseDir -ScriptPath $PSCommandPath -StartArguments @('gateway-start', '-Directory', $BaseDir) -User $User -RunAtBoot:$RunAtBoot
         }
-        'unregister-service'  { Unregister-McpKitScheduledTask -Kind local -Directory $BaseDir }
+        'unregister-service'  { Unregister-McpKitScheduledTask -Kind local -Directory $BaseDir -User $User }
         'gateway-start'       { Start-Gateway }
         'gateway-stop'        { Stop-Gateway }
         'gateway-restart'     { Stop-Gateway; Start-Gateway }

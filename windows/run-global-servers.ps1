@@ -4,7 +4,12 @@ param(
     [Parameter(Mandatory=$true, Position=0)][ValidateSet('start','stop','status','logs','apply','remove','register-service','unregister-service')][string]$Command,
     [Parameter(Position=1)][string]$Directory = (Join-Path $env:USERPROFILE 'mcp-kit\global'),
     [Parameter(Position=2)][string]$Server = '',
-    [switch]$DeleteVolumes
+    [switch]$DeleteVolumes,
+    # register-service options: -RunAtBoot creates a machine-start task (S4U,
+    # runs without an interactive logon); -User selects the account that owns
+    # the task (default: the current account).
+    [switch]$RunAtBoot,
+    [string]$User = ''
 )
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'Run this script on Windows.' }
@@ -23,9 +28,9 @@ if ($Command -in @('register-service','unregister-service')) {
         if ($state.version -ne 1 -or $state.type -ne 'global' -or -not [string]::Equals([string]$state.base, $Directory, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'The selected directory is not a valid independent GLOBAL installation.'
         }
-        Register-McpKitScheduledTask -Kind global -Directory $Directory -ScriptPath $MyInvocation.MyCommand.Path -StartArguments @('start', '-Directory', $Directory)
+        Register-McpKitScheduledTask -Kind global -Directory $Directory -ScriptPath $MyInvocation.MyCommand.Path -StartArguments @('start', '-Directory', $Directory) -User $User -RunAtBoot:$RunAtBoot
     } else {
-        Unregister-McpKitScheduledTask -Kind global -Directory $Directory
+        Unregister-McpKitScheduledTask -Kind global -Directory $Directory -User $User
     }
     exit 0
 }
