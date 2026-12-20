@@ -100,6 +100,14 @@ rotate-key фиксирует реализованный `rotate-key.mjs` и с�
 | Внешний вход через reverse proxy отвечает `502`, `oauth2-proxy` уходит в цикл перезапуска с ошибкой OIDC discovery | Сам reverse proxy не слушает порт входа; задача его запуска не выполнилась (скрипт запуска отсутствует или упал). В журнале задачи — ненулевой `LastTaskResult` | Восстановите скрипт запуска proxy (идемпотентный: уже слушающий порт — успех, устаревший pid-файл очищается) и перезапустите задачу (`Start-ScheduledTask`); после подъёма proxy `oauth2-proxy` выходит из цикла сам | реализации (`windows/service-registration.ps1`; reverse-proxy оператора) |
 | Сервис поднялся после ручного запуска, но после следующей перезагрузки снова не стартует | Проверьте, что активная задача не на logon-триггере, интерпретатор в её действии стабильный (не AppX-путь), а watchdog-триггер (`PT10M`) присутствует | Повторите `register-service -RunAtBoot`; проверка — `Start-ScheduledTask` и `Get-ScheduledTaskInfo` (ожидается `0`/`267009` в работе), затем проба порта gateway | реализации (`windows/service-registration.ps1`) |
 
+## 8. Cognee и Graphiti: LLM через OpenAI-совместимый llm-proxy
+
+| Симптом | Проверка | Действие | Трассировка |
+|---|---|---|---|
+| Cognee `recall`/`remember` зависает или в логах `BadRequestError: LLM Provider NOT provided ... You passed model=<имя>`, хотя `llm-proxy` отвечает на `POST /v1/chat/completions` и ключ рабочий | Cognee использует LiteLLM (`litellm_native`): нестандартное имя модели без провайдер-префикса LiteLLM не маршрутизирует, даже если `LLM_PROVIDER=openai`, а `LLM_ENDPOINT` указывает на llm-proxy. Запросы к upstream не уходят, recall висит в повторах | В private env задайте `MCPKIT_COGNEE_LLM_API_MODEL=openai/<имя-модели>` и пересоздайте контейнер `cognee`: LiteLLM сам уберёт префикс `openai/` при запросе к `LLM_ENDPOINT` | реализации (`common/global-compose.yml`, Cognee `litellm_native`) |
+| Graphiti `add_memory` или LLM-вызовы получают `400 Model <prefix>/<имя> isn't included ...`, хотя тот же ключ и llm-proxy работают | Graphiti использует OpenAI-клиент, а не LiteLLM: поле `model` уходит в upstream как есть, а OpenAI-совместимый шлюз принимает только имя модели из своего каталога | В private env задайте `MCPKIT_GRAPHITI_API_MODEL=<имя-модели>` без провайдер-префикса и пересоздайте контейнер `graphiti`; один и тот же ключ `MCPKIT_LLM_PROXY_API_KEY` должен работать для обоих контейнеров | реализации (`common/global-compose.yml`) |
+| Cognee `recall` с несуществующим датасетом возвращает `DatasetNotFoundError` (404) | Cognee ищет датасет по имени среди своих; у проекта может ещё не быть сохранённых данных | Сначала сохраните данные через `remember` с нужным `dataset_name` (slug проекта) или запрашивайте существующий датасет | реализации (Cognee MCP) |
+
 ## Проверено
 
 - Входы прочитаны целиком: `OPERATIONS.md`,
