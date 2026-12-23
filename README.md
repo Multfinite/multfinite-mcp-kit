@@ -57,6 +57,19 @@ bash linux/run-local-servers.sh start
 - [Сеть Hyper-V / WSL 2 / Windows-хост](docs/wsl-hyperv-network.md)
 - [Удаление](docs/uninstall.md)
 
+## Портал разработчика
+
+Портал MCP Kit (`developer-portal/`, сабмодуль) - навигация по машинам и сервисам стенда, live-статус MCP endpoint'ов и документация по развёртыванию.
+
+- Репозиторий: [Multfinite/mcp-kit-developer-portal](https://github.com/Multfinite/mcp-kit-developer-portal)
+- Развёртывание на стенде: [multfinite-r7.a.2na.am](https://multfinite-r7.a.2na.am/)
+- Документация портала: [/docs/](https://multfinite-r7.a.2na.am/docs/)
+- Статус MCP-серверов: [/status/](https://multfinite-r7.a.2na.am/status/)
+- Доктор стенда: [/doctor/](https://multfinite-r7.a.2na.am/doctor/)
+- OpenCode и доска Ensemble: [/opencode/](https://multfinite-r7.a.2na.am/opencode/), [/opencode/ensamble/](https://multfinite-r7.a.2na.am/opencode/ensamble/)
+
+Установка и конфигурация портала описаны в его собственной документации (`docs/` в репозитории портала), автозапуск - задачи планировщика `Multfinite-MCPKit-portal`, `Multfinite-MCPKit-auth-autostart` и `Multfinite-MCPKit-global-host-autostart`.
+
 ## Проверки
 
 ```sh
